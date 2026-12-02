@@ -1,3 +1,8 @@
+# check=skip=InvalidDefaultArgInFrom
+# Go builder image. Passed in by the Makefile from go.mod, so the toolchain
+# version is never hardcoded here.
+ARG GO_CONTAINER_IMAGE
+
 # Platform specific images which must support all target architectures.
 # bci-nano is the base of the final image, as recommended by RFD 0070. It has
 # no shell, package manager or OS tools, so whatever the image needs on top of
@@ -118,9 +123,9 @@ RUN zypper --non-interactive refresh && \
         git-core make file sed grep util-linux
 
 # Builds with the Go compiler from the AppCo Go image, as recommended by
-# RFD 0070. Pinned to MAJOR.MINOR.PATCH, matching go.mod, so the toolchain
-# is deterministic and bumped by Renovate.
-FROM --platform=$BUILDPLATFORM registry.suse.com/rancher/appco-go:1.27.4 AS builder
+# RFD 0070. The version comes from go.mod, so the toolchain is deterministic
+# and bumped by Renovate there.
+FROM --platform=$BUILDPLATFORM ${GO_CONTAINER_IMAGE} AS builder
 
 COPY --from=tools /tools /
 # Bring xx supporting tools to the builder layer, but as it is at / it
