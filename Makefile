@@ -6,6 +6,11 @@ include hack/make/deps.mk
 include hack/make/build.mk
 include hack/make/tools.mk
 
+# Go builder image for package/Dockerfile. The version comes from go.mod, so
+# Renovate bumps it there and no separate image bump is needed.
+GO_VERSION ?= $(shell awk '/^go /{print $$2}' go.mod)
+GO_CONTAINER_IMAGE ?= registry.suse.com/rancher/appco-go:$(GO_VERSION)
+
 # Define target platforms, image builder and the fully qualified image name.
 TARGET_PLATFORMS ?= linux/amd64,linux/arm64
 
@@ -40,6 +45,7 @@ test-image: buildx-machine ## build the container image for all target architecu
 build-image: buildx-machine ## build (and load) the container image targeting the current platform.
 	$(IMAGE_BUILDER) build -f package/Dockerfile \
 		--builder $(MACHINE) $(IMAGE_ARGS) \
+		--build-arg GO_CONTAINER_IMAGE=$(GO_CONTAINER_IMAGE) \
 		--build-arg VERSION=$(VERSION) -t "$(IMAGE)" $(BUILD_ACTION) .
 	@echo "Built $(IMAGE)"
 
@@ -47,6 +53,7 @@ build-image: buildx-machine ## build (and load) the container image targeting th
 push-image: buildx-machine ## build the container image targeting all platforms defined by TARGET_PLATFORMS and push to a registry.
 	$(IMAGE_BUILDER) build -f package/Dockerfile \
 		--builder $(MACHINE) $(IMAGE_ARGS) $(IID_FILE_FLAG) $(BUILDX_ARGS) \
+		--build-arg GO_CONTAINER_IMAGE=$(GO_CONTAINER_IMAGE) \
 		--build-arg VERSION=$(VERSION) --platform=$(TARGET_PLATFORMS) -t "$(IMAGE)" --push .
 	@echo "Pushed $(IMAGE)"
 

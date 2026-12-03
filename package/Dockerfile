@@ -1,3 +1,8 @@
+# check=skip=InvalidDefaultArgInFrom
+# Go builder image. Passed in by the Makefile from go.mod, so the toolchain
+# version is never hardcoded here.
+ARG GO_CONTAINER_IMAGE
+
 # Platform specific images which must support all target architectures.
 # bci-nano is the base of the final image, as recommended by RFD 0070. It has
 # no shell, package manager or OS tools, so whatever the image needs on top of
@@ -109,10 +114,10 @@ RUN mkdir -p /chroot/etc/kube-bench/ && \
 # Override kube-bench cfg files without duplicating them on the final image.
 COPY package/cfg/ /chroot/etc/kube-bench/cfg/
 
-# Go toolchain from the AppCo Go image, as recommended by RFD 0070. Pinned to
-# MAJOR.MINOR.PATCH, matching go.mod, so the toolchain is deterministic and
-# bumped by Renovate. The go binary is static, so it runs on any base.
-FROM --platform=$BUILDPLATFORM registry.suse.com/rancher/appco-go:1.27.4 AS go
+# Go toolchain from the AppCo Go image, as recommended by RFD 0070. The
+# version comes from go.mod, so the toolchain is deterministic and bumped by
+# Renovate there. The go binary is static, so it runs on any base.
+FROM --platform=$BUILDPLATFORM ${GO_CONTAINER_IMAGE} AS go
 
 # The AppCo Go image has no package manager, so the build runs on BCI base,
 # which provides the extra tools needed by the build (git, make) and by xx
