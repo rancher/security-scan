@@ -109,20 +109,22 @@ RUN mkdir -p /chroot/etc/kube-bench/ && \
 # Override kube-bench cfg files without duplicating them on the final image.
 COPY package/cfg/ /chroot/etc/kube-bench/cfg/
 
-# The AppCo Go image has no package manager, so the extra tools needed by
-# the build (git, make) and by xx (file, flock, sed, grep) are installed
-# from BCI base. Its SLE version must match the one AppCo Go is based on.
-FROM --platform=$BUILDPLATFORM registry.suse.com/bci/bci-base:15.7 AS tools
-RUN zypper --non-interactive refresh && \
-    zypper --non-interactive --installroot /tools install --no-recommends \
-        git-core make file sed grep util-linux
+# Go toolchain from the AppCo Go image, as recommended by RFD 0070. Pinned to
+# MAJOR.MINOR.PATCH, matching go.mod, so the toolchain is deterministic and
+# bumped by Renovate. The go binary is static, so it runs on any base.
+FROM --platform=$BUILDPLATFORM registry.suse.com/rancher/appco-go:1.27.4 AS go
 
-# Builds with the Go compiler from the AppCo Go image, as recommended by
-# RFD 0070. Pinned to MAJOR.MINOR.PATCH, matching go.mod, so the toolchain
-# is deterministic and bumped by Renovate.
-FROM --platform=$BUILDPLATFORM registry.suse.com/rancher/appco-go:1.27.4 AS builder
-
-COPY --from=tools /tools /
+# The AppCo Go image has no package manager, so the build runs on BCI base,
+# which provides the extra tools needed by the build (git, make) and by xx
+# (file, flock, sed, grep), with the Go toolchain copied from AppCo Go.
+FROM --platform=$BUILDPLATFORM registry.suse.com/bci/bci-base:16.0 AS builder
+RUN zypper --non-interactive install --no-recommends \
+        git-core make file sed grep util-linux && \
+    zypper clean -a
+COPY --from=go /usr/lib64/go/*/ /usr/local/go/
+ENV GOPATH=/go \
+    GOTOOLCHAIN=local \
+    PATH=/usr/local/go/bin:$PATH
 # Bring xx supporting tools to the builder layer, but as it is at / it
 # won't be copied to the final image.
 COPY --from=xx / /
