@@ -3,11 +3,11 @@ KIND_VERSION ?= 0.33.0
 KUBERNETES_VERSION ?= v$(KUBECTL_VERSION)
 
 # renovate: datasource=github-release-attachments depName=golangci/golangci-lint
-GOLANGCI_VERSION = v2.15.0
-# renovate: datasource=github-release-attachments depName=golangci/golangci-lint digestVersion=v2.15.0
-GOLANGCI_SUM_amd64=9b7fe6a6bf6334b98decf8d86b11415ea7889afdabdd1959fdce23af2a9ebcea
-# renovate: datasource=github-release-attachments depName=golangci/golangci-lint digestVersion=v2.15.0
-GOLANGCI_SUM_arm64=b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6998
+GOLANGCI_VERSION = v2.16.0
+# renovate: datasource=github-release-attachments depName=golangci/golangci-lint digestVersion=v2.16.0
+GOLANGCI_SUM_amd64=9bb2f6f4a1d527a30f4dbf185efcb6435e86578f3bef62eb0a476467ca15e758
+# renovate: datasource=github-release-attachments depName=golangci/golangci-lint digestVersion=v2.16.0
+GOLANGCI_SUM_arm64=528fd13315d32c624407cbd1f8e0193cbb469c3911ff5c998fbc5a40091e1066
 
 # The kube-bench, sonobuoy and kubectl binaries come from the cowboy-builder RPM
 # packages (see package/Dockerfile). The versions below only define the kube-bench
