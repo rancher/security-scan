@@ -6,7 +6,7 @@ require (
 	github.com/aquasecurity/kube-bench v0.17.0
 	github.com/spf13/viper v1.21.0
 	github.com/stretchr/testify v1.12.1
-	github.com/urfave/cli/v3 v3.14.0
+	github.com/urfave/cli/v3 v3.15.2
 	gopkg.in/yaml.v3 v3.0.1
 )
 
