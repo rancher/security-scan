@@ -28,9 +28,11 @@ ifeq ($(VERSION),)
 	endif
 endif
 
+LINKFLAGS := -X main.VERSION=$(VERSION)
+
 # Statically link the binary, unless when building in Darwin.
 ifneq ($(shell uname -s), Darwin)
-	LINKFLAGS = -extldflags -static -w -s
+	LINKFLAGS := $(LINKFLAGS) -extldflags -static -w -s
 endif
 
 RUNNER := docker
