@@ -15,23 +15,28 @@ FROM registry.suse.com/bci/bci-base:16.0 AS base
 # xx only needs to support the host architecture.
 FROM --platform=$BUILDPLATFORM rancher/mirrored-tonistiigi-xx:1.6.1 AS xx
 
+# BCI base for the host architecture. Its SLE version must match bci-nano and
+# the target BCI base above, as rootfs installs packages into the final image.
+FROM --platform=$BUILDPLATFORM registry.suse.com/bci/bci-base:16.0 AS bci-base
+
+# Host stage with the xx tools, and the packages they need: file and flock
+# (util-linux) are needed by xx-verify. As xx is at /, it won't be copied to
+# the final image.
+FROM bci-base AS xx-base
+RUN zypper --non-interactive install --no-recommends file util-linux && \
+    zypper clean -a && \
+    mkdir -p /run/lock
+COPY --from=xx / /
+
 # Assembles the final root filesystem for the target architecture in /chroot.
 # It runs on the host architecture and uses zypper from BCI base, as neither
 # bci-nano nor the AppCo Go image have a package manager.
-FROM --platform=$BUILDPLATFORM registry.suse.com/bci/bci-base:16.0 AS rootfs
-
-# file and flock (util-linux) are needed by xx-verify.
-RUN zypper --non-interactive install --no-recommends file util-linux
-
-# Bring xx supporting tools to the rootfs layer, but as it is at / it
-# won't be copied to the final image.
-COPY --from=xx / /
+FROM xx-base AS rootfs
 
 # From this point onwards, although everything will be executed at the
 # host architecture, it will fork and run separately for each target
 # arch/platform.
 ARG TARGETPLATFORM TARGETARCH
-RUN mkdir -p /run/lock
 
 # Set the final image base contents.
 COPY --from=nano / /chroot/
@@ -114,54 +119,42 @@ RUN mkdir -p /chroot/etc/kube-bench/ && \
 # Override kube-bench cfg files without duplicating them on the final image.
 COPY package/cfg/ /chroot/etc/kube-bench/cfg/
 
-# Go toolchain from the AppCo Go image, as recommended by RFD 0070. The
+# Builds directly on the AppCo Go image, as recommended by RFD 0070. The
 # version comes from go.mod, so the toolchain is deterministic and bumped by
-# Renovate there. The go binary is static, so it runs on any base.
-FROM --platform=$BUILDPLATFORM ${GO_CONTAINER_IMAGE} AS go
-
-# The AppCo Go image has no package manager, so the build runs on BCI base,
-# which provides the extra tools needed by the build (git, make) and by xx
-# (file, flock, sed, grep), with the Go toolchain copied from AppCo Go.
-FROM --platform=$BUILDPLATFORM registry.suse.com/bci/bci-base:16.0 AS builder
-RUN zypper --non-interactive install --no-recommends \
-        git-core make file sed grep util-linux && \
-    zypper clean -a
-COPY --from=go /usr/lib64/go/*/ /usr/local/go/
-ENV GOPATH=/go \
-    GOTOOLCHAIN=local \
-    PATH=/usr/local/go/bin:$PATH
-# Bring xx supporting tools to the builder layer, but as it is at / it
-# won't be copied to the final image.
-COPY --from=xx / /
-
-ARG TARGETPLATFORM
-RUN mkdir -p /run/lock
+# Renovate there. Nothing is installed on top of it: the binary is pure Go
+# (CGO_ENABLED=0), and xx-go only needs the coreutils the image already has.
+FROM --platform=$BUILDPLATFORM ${GO_CONTAINER_IMAGE} AS builder
 
 WORKDIR /src
 COPY go.sum \
      go.mod \
-     Makefile \
-     /src
+     /src/
 RUN --mount=type=cache,target=/go/pkg/mod \
     go mod download
 
 COPY pkg /src/pkg
-COPY hack /src/hack
 COPY cmd /src/cmd
 
 # Wraps the go compiler so that it automatically takes into account TARGETPLATFORM.
-RUN xx-go --wrap 
+COPY --from=xx / /
+ARG TARGETPLATFORM
+RUN xx-go --wrap
 
-# By setting the version as an argument, we can avoid running the version logic 
-# a second time (inside the Docker build process). Therefore, removing the need
-# to access the .git dir.
-ARG VERSION
+# LINKFLAGS is passed in by the Makefile (hack/make/build.mk), so the version
+# logic is not run a second time inside the Docker build, which removes the
+# need to access the .git dir.
+ARG LINKFLAGS
 RUN --mount=type=cache,target=/go/pkg/mod \
-    VERSION=${VERSION} TARGET_BIN=/out/kb-summarizer make build
+    CGO_ENABLED=0 go build -trimpath -ldflags "${LINKFLAGS}" \
+        -o /out/kb-summarizer ./cmd/kb-summarizer/
 
 # Ensures that the binary that was built is valid for the target platform.
+# xx-verify needs file and flock, which the AppCo Go image does not have.
+# Only the verified binary is copied into the final image.
+FROM xx-base AS verify
+ARG TARGETPLATFORM
+COPY --from=builder /out/kb-summarizer /out/kb-summarizer
 RUN xx-verify --static /out/kb-summarizer
-
 
 # By using scratch we avoid duplicating files on the final image,
 # as otherwise the COPY below would override the differences between
@@ -169,7 +162,7 @@ RUN xx-verify --static /out/kb-summarizer
 FROM scratch
 
 COPY --from=rootfs /chroot/ /
-COPY --from=builder /out/ /usr/bin/
+COPY --from=verify /out/ /usr/bin/
 COPY package/run.sh \
     package/run_sonobuoy_plugin.sh \
     package/helper_scripts/check_files_permissions.sh \
