@@ -17,6 +17,9 @@ $(GOLANGCI):
 	rm -rf $$tmp
 
 KUBE_BENCH = $(TOOLS_BIN)/kube-bench
+# kube-bench v0.17.0+ requires Go 1.27, newer than this branch's Go version,
+# so let go install switch toolchains for it.
+$(KUBE_BENCH): export GOTOOLCHAIN = auto
 $(KUBE_BENCH): ## Download kube-bench locally if not yet downloaded.
 	$(call go-install-tool,$(KUBE_BENCH),github.com/aquasecurity/kube-bench@$(KUBE_BENCH_VERSION))
 
