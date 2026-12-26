@@ -95,6 +95,17 @@ else
   fi
 fi
 
+# Check for Kine in the current K3s service logs
+k3s_uses_kine() (
+  set -o pipefail
+  set +x
+  local invocation flags
+  invocation=$(readlink "${CHROOT_DIR:-/node}/run/systemd/units/invocation:k3s.service") || return 1
+  flags=$(journalctl -m -u k3s "_SYSTEMD_INVOCATION_ID=$invocation" -o cat --grep='Running kube-apiserver ' -n 1 |
+    tr -s '[:space:]' '\n' | grep '^--etcd-servers') || return 1
+  [[ "$flags" =~ ^--etcd-servers=unixs?://kine[.]sock\"?$ ]]
+)
+
 # master (no etcd)
 if [[ "${OVERRIDE_BENCHMARK_VERSION}" != "" ]]; then
   if [[ "$(pgrep kube-apiserver | wc -l)" -gt 0 ]]  || [[ "$(journalctl -D $JOURNAL_LOG -u k3s | grep -m1 'Running kube-apiserver' | wc -l)" -gt 0 ]]; then
@@ -110,6 +121,9 @@ if [[ "${OVERRIDE_BENCHMARK_VERSION}" != "" ]]; then
       --json \
       --log_dir "${LOG_DIR}" \
       --outputfile "${RESULTS_DIR}/master.json" 2> "${ERROR_LOG_FILE}"
+    if [[ "$OVERRIDE_BENCHMARK_VERSION" == k3s-cis-* ]] && k3s_uses_kine; then
+      echo '{"embedded_etcd":false}' > "${RESULTS_DIR}/target-facts.json"
+    fi
   fi
 else
   if [[ "$(pgrep kube-apiserver | wc -l)" -gt 0 ]]; then
