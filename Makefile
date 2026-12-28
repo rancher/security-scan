@@ -32,7 +32,7 @@ test: ## run unit tests.
 
 .PHONY: build
 build: # build project and output binary to TARGET_BIN.
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "-X main.VERSION=$(VERSION) $(LINKFLAGS)" -o $(TARGET_BIN) ./cmd/kb-summarizer/
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags "$(LINKFLAGS)" -o $(TARGET_BIN) ./cmd/kb-summarizer/
 	$(TARGET_BIN) --version
 	sha256sum $(TARGET_BIN)
 
@@ -46,7 +46,7 @@ build-image: buildx-machine ## build (and load) the container image targeting th
 	$(IMAGE_BUILDER) build -f package/Dockerfile \
 		--builder $(MACHINE) $(IMAGE_ARGS) \
 		--build-arg GO_CONTAINER_IMAGE=$(GO_CONTAINER_IMAGE) \
-		--build-arg VERSION=$(VERSION) -t "$(IMAGE)" $(BUILD_ACTION) .
+		--build-arg LINKFLAGS="$(LINKFLAGS)" -t "$(IMAGE)" $(BUILD_ACTION) .
 	@echo "Built $(IMAGE)"
 
 .PHONY: push-image
@@ -54,7 +54,7 @@ push-image: buildx-machine ## build the container image targeting all platforms 
 	$(IMAGE_BUILDER) build -f package/Dockerfile \
 		--builder $(MACHINE) $(IMAGE_ARGS) $(IID_FILE_FLAG) $(BUILDX_ARGS) \
 		--build-arg GO_CONTAINER_IMAGE=$(GO_CONTAINER_IMAGE) \
-		--build-arg VERSION=$(VERSION) --platform=$(TARGET_PLATFORMS) -t "$(IMAGE)" --push .
+		--build-arg LINKFLAGS="$(LINKFLAGS)" --platform=$(TARGET_PLATFORMS) -t "$(IMAGE)" --push .
 	@echo "Pushed $(IMAGE)"
 
 .PHONY: push-prime-image
