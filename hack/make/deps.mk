@@ -13,7 +13,7 @@ GOLANGCI_SUM_arm64=b4d8f17068b35ee6060cc2f69a16fb48740d706fbba81661c318649c114a6
 # packages (see package/Dockerfile). The versions below only define the kube-bench
 # config files and tooling and the kind cluster of the e2e tests.
 # renovate: datasource=github-release-attachments depName=aquasecurity/kube-bench
-KUBE_BENCH_VERSION ?= v0.16.0
+KUBE_BENCH_VERSION ?= v0.17.0
 
 # renovate: datasource=github-release-attachments depName=kubernetes/kubectl
 KUBECTL_VERSION ?= 1.37.4
