@@ -32,6 +32,7 @@ const (
 	NodeResultsFilename         = "node.json"
 	ControlPlaneResultsFilename = "controlplane.json"
 	PoliciesResultsFilename     = "policies.json"
+	TargetFactsFilename         = "target-facts.json"
 	CurrentBenchmarkKey         = "current"
 	DefaultErrorLogFileName     = "error.log"
 )
@@ -52,6 +53,7 @@ type Summarizer struct {
 	defaultSkip          map[string]string
 	notApplicable        map[string]string
 	nodeSeen             map[NodeType]map[string]bool
+	targetFactsMap       map[string]targetFacts
 	BenchmarkToConfigMap map[string][]string
 }
 
@@ -143,6 +145,10 @@ type skipConfig struct {
 	Skip map[string][]string `json:"skip"`
 }
 
+type targetFacts struct {
+	EmbeddedEtcd *bool `json:"embedded_etcd"`
+}
+
 func NewSummarizer(
 	k8sVersion,
 	benchmarkVersion,
@@ -169,6 +175,7 @@ func NewSummarizer(
 		groupWrappersMap:  map[string]*GroupWrapper{},
 		checkWrappersMaps: map[string]*CheckWrapper{},
 		nodeSeen:          map[NodeType]map[string]bool{},
+		targetFactsMap:    map[string]targetFacts{},
 	}
 	if err := s.loadVersionMapping(); err != nil {
 		return nil, fmt.Errorf("error loading version mapping: %w", err)
@@ -321,6 +328,21 @@ func (s *Summarizer) addNode(nodeType NodeType, hostname string) {
 	}
 }
 
+func (s *Summarizer) loadTargetFacts(hostname, path string) error {
+	data, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return fmt.Errorf("error reading file %s: %w", path, err)
+	}
+
+	var facts targetFacts
+	if err := json.Unmarshal(data, &facts); err != nil {
+		return fmt.Errorf("error unmarshalling target facts %s: %w", path, err)
+	}
+
+	s.targetFactsMap[hostname] = facts
+	return nil
+}
+
 func (s *Summarizer) summarizeForHost(hostname string) error {
 	slog.Debug("summarizeForHost", "hostname", hostname)
 
@@ -335,6 +357,13 @@ func (s *Summarizer) summarizeForHost(hostname string) error {
 
 	for _, resultFilePath := range resultFilesPaths {
 		resultFile := filepath.Base(resultFilePath)
+		if resultFile == TargetFactsFilename {
+			if err := s.loadTargetFacts(hostname, resultFilePath); err != nil {
+				return fmt.Errorf("error loading target facts: %w", err)
+			}
+			continue
+		}
+
 		nodeType, ok := nodeTypeMapping[resultFile]
 		if !ok {
 			slog.Error("unknown result file found", "filePath", resultFilePath)
@@ -594,6 +623,16 @@ func (s *Summarizer) getMissingNodesMapOfCheckWrapper(check *CheckWrapper, nodes
 	return missingNodes
 }
 
+func (s *Summarizer) markSkipped(cw *CheckWrapper) {
+	cw.State = Skip
+	s.fullReport.Skip++
+}
+
+func (s *Summarizer) markNotApplicable(cw *CheckWrapper) {
+	cw.State = NotApplicable
+	s.fullReport.NotApplicable++
+}
+
 // Logic:
 //   - If a check has a non-PASS state on any host, the check is considered mixed.
 //     Nodes will list the ones where the check has failed.
@@ -608,8 +647,7 @@ func (s *Summarizer) runFinalPassOnCheckWrapper(cw *CheckWrapper) {
 	slog.Debug("final pass on check wrapper", "id", cw.ID, "nodeCount", nodeCount)
 	if len(cw.Result) == 1 {
 		if _, ok := cw.Result[NA]; ok {
-			cw.State = NotApplicable
-			s.fullReport.NotApplicable++
+			s.markNotApplicable(cw)
 			return
 		}
 		if _, ok := cw.Result[kb.FAIL]; ok {
@@ -636,8 +674,7 @@ func (s *Summarizer) runFinalPassOnCheckWrapper(cw *CheckWrapper) {
 		}
 		if _, ok := cw.Result[SKIP]; ok {
 			if len(cw.Result[SKIP]) == nodeCount {
-				cw.State = Skip
-				s.fullReport.Skip++
+				s.markSkipped(cw)
 			} else {
 				cw.State = Mixed
 				s.fullReport.Fail++
@@ -694,15 +731,39 @@ func (s *Summarizer) copyDataFromResults(cw *CheckWrapper) {
 	cw.TestInfo = checkFromResults.TestInfo
 }
 
+// Check if all master nodes explicitly report that embedded etcd is disabled
+func (s *Summarizer) etcdNotApplicable() bool {
+	masters := s.fullReport.Nodes[NodeTypeMaster]
+	if len(masters) == 0 || len(s.fullReport.Nodes[NodeTypeEtcd]) != 0 {
+		return false
+	}
+	for _, host := range masters {
+		embedded := s.targetFactsMap[host].EmbeddedEtcd
+		if embedded == nil || *embedded {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Summarizer) runFinalPass() error {
 	slog.Debug("running final pass")
 	s.fullReport.Version = s.BenchmarkVersion
+	etcdNotApplicable := s.etcdNotApplicable()
 	groups := s.fullReport.GroupWrappers
 	for _, group := range groups {
 		for _, cw := range group.CheckWrappers {
 			slog.Debug("before final pass on check")
 			slog.Debug("checkWrapper", "data", cw)
-			s.runFinalPassOnCheckWrapper(cw)
+			noResults := len(cw.Result) == 0
+			switch {
+			case noResults && s.userSkip[cw.ID]:
+				s.markSkipped(cw)
+			case noResults && etcdNotApplicable && len(cw.NodeType) == 1 && cw.NodeType[0] == NodeTypeEtcd:
+				s.markNotApplicable(cw)
+			default:
+				s.runFinalPassOnCheckWrapper(cw)
+			}
 			slog.Debug("after final pass on check")
 			slog.Debug("checkWrapper", "data", cw)
 		}
